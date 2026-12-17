@@ -1,0 +1,255 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'none'">
+<title>One Shift · Fixed-orientation fit</title>
+<style>
+:root{color-scheme:dark;--surface:#101716;--panel:#182322;--edge:#37524e;--ink:#f2f8f4;--muted:#acbfba;--mint:#95f1bf;--warn:#ffc28f}
+*{box-sizing:border-box}body{margin:0;background:var(--surface);color:var(--ink);font:16px/1.5 system-ui,sans-serif}
+main{width:min(1120px,100% - 2rem);margin:clamp(1.4rem,5vw,3.6rem) auto}
+h1{font-size:clamp(3rem,10vw,6rem);letter-spacing:-.075em;line-height:.9;margin:.5rem 0 1rem}
+h2{font-size:1.2rem;margin:0}p{color:var(--muted);max-width:74ch;margin:.45rem 0}
+.kicker{color:var(--mint);text-transform:uppercase;letter-spacing:.15em;font-size:.76rem;font-family:ui-monospace,monospace}
+.layout{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:1rem;margin-top:1.45rem}
+.panel{border:1px solid var(--edge);border-radius:.65rem;background:var(--panel);padding:clamp(.8rem,2vw,1.2rem);min-width:0}
+.examples,.actions{display:flex;gap:.45rem;flex-wrap:wrap;margin:.9rem 0}
+button,input{font:inherit;color:var(--ink);background:#111b19;border:1px solid var(--edge);border-radius:.35rem;padding:.5rem .62rem}
+button{cursor:pointer}button:hover,button:focus-visible,input:focus-visible{outline:2px solid var(--mint);outline-offset:1px}button:disabled{opacity:.5;cursor:default}button[type=submit]{color:#112722;background:var(--mint);font-weight:650}
+.table-wrap{overflow:auto}table{width:100%;border-collapse:collapse;text-align:left}th,td{padding:.25rem}.header-row{font-size:.72rem;color:var(--muted);vertical-align:bottom}td input{width:100%;min-width:3.8rem;padding:.38rem .25rem;font-family:ui-monospace,monospace;font-size:.9rem}td button{font-size:.78rem;padding:.3rem}td:first-child{font-weight:700}
+.allowance{display:flex;align-items:center;gap:.65rem;flex-wrap:wrap;margin:.85rem 0}.allowance input{width:6rem}
+.svg-wrap{border:1px solid var(--edge);background:#0e1817;border-radius:.45rem;margin:.85rem 0}svg{display:block;width:100%;height:auto}
+.outcome{font-size:1.5rem;letter-spacing:-.03em;color:var(--mint);margin:.25rem 0}.outcome[data-kind=no-fit],.outcome[data-kind=borderline],.outcome[data-kind=invalid]{color:var(--warn)}
+#status p{margin-bottom:.7rem}
+footer{margin:1.4rem 0 0;font-size:.88rem}
+@media(max-width:880px){.layout{grid-template-columns:1fr}}
+</style>
+</head>
+<body><main>
+<header><div class="kicker">Bench geometry · 01</div><h1>One Shift</h1>
+<p>Can a keyed craft plate slide onto all its fixed round pegs without turning? Each circle shows the shifts that clear one peg. You need an overlap shared by every circle.</p></header>
+<div class="layout">
+<section class="panel" aria-labelledby="inputs-title">
+<h2 id="inputs-title">Measured constraints</h2>
+<p>Use the same orientation and origin for both parts. For each pair, subtract the plate hole center from the fixed peg center to get the required X and Y shift.</p>
+<div class="examples" role="group" aria-label="Example inputs">
+<button type="button" data-example="pairwise">Pairwise only</button>
+<button type="button" data-example="fit">Common fit</button>
+<button type="button" data-example="tangent">Touching only</button>
+</div>
+<form id="form" novalidate>
+<div class="table-wrap" tabindex="0" role="region" aria-label="Constraint inputs">
+<table><thead><tr class="header-row"><th scope="col">Pair</th><th scope="col">X shift<br>mm</th><th scope="col">Y shift<br>mm</th><th scope="col">Hole Ø<br>mm</th><th scope="col">Peg Ø<br>mm</th><th scope="col">Action</th></tr></thead><tbody id="rows"></tbody></table>
+</div>
+<div class="allowance"><label for="allowance">Radial allowance (mm)</label><input type="text" inputmode="decimal" maxlength="24" id="allowance" value="0"></div>
+<p>Allowance reduces each circle radius by the amount you enter. It cannot estimate measurement accuracy for you.</p>
+<div class="actions"><button type="button" id="add">Add pair</button><button type="submit">Check fit</button></div>
+</form>
+</section>
+<section class="panel" aria-labelledby="plot-title"><h2 id="plot-title">Shared shift space</h2>
+<div id="status" role="status" aria-atomic="true"><div class="outcome" id="outcome"></div><p id="detail"></p></div>
+<div class="svg-wrap"><svg id="plot" viewBox="0 0 520 370" role="img" aria-labelledby="svg-title svg-desc"></svg></div>
+<p>Axes show how far to move the plate, in mm. Circles already include the allowance. When a fit is found, the bright area shows common shifts and the cross marks one example, not the best shift.</p>
+</section>
+</div>
+<footer><p>For nonstructural hobby fixtures only. This flat model assumes fixed orientation, circular holes and pegs, and unconstrained translation. It does not check thickness, tilt, obstructions, deformation or loads. Dry-fit before relying on a measured result.</p>
+<p>This page works offline and does not send or save inputs.</p></footer>
+</main>
+<script id="geometry">
+'use strict';
+const OneShift = (() => {
+  const MAX_PAIRS = 12;
+  const DECIMAL = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/;
+  function readNumber(raw, label, min, max) {
+    const s = typeof raw === 'string' ? raw.trim() : '';
+    if (s.length > 24 || !DECIMAL.test(s)) throw new Error(label + ': enter a decimal number.');
+    const value = Number(s);
+    if (!Number.isFinite(value) || value < min || value > max)
+      throw new Error(label + ': use ' + min + ' to ' + max + ' mm.');
+    return value;
+  }
+  function parse(pairs, allowance) {
+    if (!Array.isArray(pairs) || pairs.length < 1 || pairs.length > MAX_PAIRS)
+      throw new Error('Enter 1 to ' + MAX_PAIRS + ' pairs.');
+    const a = readNumber(allowance, 'Radial allowance', 0, 1000);
+    return pairs.map((row,i) => {
+      const name = String.fromCharCode(65 + i);
+      const x = readNumber(row[0], name + ' X shift', -10000, 10000);
+      const y = readNumber(row[1], name + ' Y shift', -10000, 10000);
+      const hole = readNumber(row[2], name + ' hole diameter', 0.01, 2000);
+      const peg = readNumber(row[3], name + ' peg diameter', 0.01, 2000);
+      return {name,x,y,r:(hole-peg)/2-a};
+    });
+  }
+  const distance = (a,b) => Math.hypot(a.x-b.x,a.y-b.y);
+  function crossings(a,b) {
+    const dx = b.x-a.x;
+    const dy = b.y-a.y;
+    const d = Math.hypot(dx,dy);
+    const sum = a.r+b.r;
+    const diff = a.r-b.r;
+    if (!d || d > sum || d < Math.abs(diff)) return [];
+    // Chord midpoint and stable positive-factor form of height squared.
+    const mid = (d + diff*sum/d)/2;
+    const h = Math.sqrt(Math.max(0,(sum-d)*(sum+d)*(d-Math.abs(diff))*(d+Math.abs(diff))))/(2*d);
+    const ux=dx/d, uy=dy/d;
+    const x=a.x+mid*ux, y=a.y+mid*uy;
+    return [{x:x-h*uy,y:y+h*ux},{x:x+h*uy,y:y-h*ux}];
+  }
+  function find(disks, arithmeticSlack) {
+    if (disks.some(d => d.r < 0)) return null;
+    const candidates = [...disks];
+    for (let i=0;i<disks.length;i++)
+      for (let j=i+1;j<disks.length;j++)
+        candidates.push(...crossings(disks[i],disks[j]));
+    // A nonempty intersection has a smallest-disk center or an
+    // intersection of two bounding arcs among its possible witnesses.
+    return candidates.find(p => disks.every(d => distance(p,d) <= d.r+arithmeticSlack)) || null;
+  }
+  function classify(disks) {
+    const scale=Math.max(1,...disks.flatMap(d=>[Math.abs(d.x),Math.abs(d.y),Math.abs(d.r)]));
+    const band=1e-9*scale;
+    const arithmeticSlack=64*Number.EPSILON*scale;
+    const adjust=(delta)=>disks.map(d=>({...d,r:d.r+delta}));
+    const witness=find(adjust(-band),arithmeticSlack);
+    if (witness) return {kind:'fit',witness,band,margin:Math.min(...disks.map(d=>d.r-distance(d,witness)))};
+    if (!find(adjust(band),arithmeticSlack)) return {kind:'no-fit',band};
+    return {kind:'borderline',band};
+  }
+  return {parse,classify,MAX_PAIRS};
+})();
+</script>
+<script>
+'use strict';
+const byId=id=>document.getElementById(id);
+const examples={
+  pairwise:[['0','0','6','4'],['1.8','0','6','4'],['0.9','1.56','6','4']],
+  fit:[['0','0','6','4'],['1.8','0','6','4'],['0.9','1.20','6','4']],
+  tangent:[['0','0','6','4'],['2','0','6','4']]
+};
+const palette=['#ffad85','#8fc8ff','#b2e58d','#e5baff','#ffd872','#7de4dc'];
+let rows=[];
+const fields=['X shift','Y shift','hole diameter','peg diameter'];
+function showInputs(){
+  byId('rows').replaceChildren(...rows.map((row,i)=>{
+    const name=String.fromCharCode(65+i);
+    const tr=document.createElement('tr');
+    const id=document.createElement('th');id.scope='row';id.textContent=name;tr.append(id);
+    row.forEach((value,j)=>{
+      const td=document.createElement('td'), input=document.createElement('input');
+      input.type='text';input.inputMode='decimal';input.maxLength=24;input.value=value;
+      input.setAttribute('aria-label',name+' '+fields[j]+' in mm');
+      input.addEventListener('input',()=>{rows[i][j]=input.value;pending();});
+      td.append(input);tr.append(td);
+    });
+    const td=document.createElement('td'),remove=document.createElement('button');
+    remove.type='button';remove.disabled=rows.length===1;remove.textContent='Remove';
+    remove.setAttribute('aria-label','Remove pair '+name);
+    remove.addEventListener('click',()=>{rows.splice(i,1);showInputs();pending();byId('add').focus();});
+    td.append(remove);tr.append(td);return tr;
+  }));
+  byId('add').disabled=rows.length>=OneShift.MAX_PAIRS;
+}
+function element(tag, attrs={}, value){
+  const node=document.createElementNS('http://www.w3.org/2000/svg',tag);
+  for(const [key,data] of Object.entries(attrs)) node.setAttribute(key,data);
+  if(value!==undefined)node.textContent=value;
+  return node;
+}
+function fmt(value) {return Number(value.toPrecision(13)).toString();}
+function emptyPlot(message){
+  const plot=byId('plot');
+  plot.replaceChildren(element('title',{id:'svg-title'},'Shift constraint plot'),
+    element('desc',{id:'svg-desc'},message),
+    element('text',{x:260,y:185,fill:'#acbfba','text-anchor':'middle'},message));
+}
+function draw(disks,result){
+  const plot=byId('plot');
+  plot.replaceChildren(element('title',{id:'svg-title'},'Shift constraint plot'),
+    element('desc',{id:'svg-desc'},'One circle per peg and hole pair; see the text result for fit and example shift.'));
+  const W=520,H=370,pad=40;
+  const radii=disks.map(d=>Math.max(0,d.r));
+  const minX=Math.min(0,...disks.map((d,i)=>d.x-radii[i]));
+  const maxX=Math.max(0,...disks.map((d,i)=>d.x+radii[i]));
+  const minY=Math.min(0,...disks.map((d,i)=>d.y-radii[i]));
+  const maxY=Math.max(0,...disks.map((d,i)=>d.y+radii[i]));
+  const k=Math.min((W-2*pad)/Math.max(0.02,maxX-minX),(H-2*pad)/Math.max(0.02,maxY-minY));
+  const X=x=>W/2+(x-(minX+maxX)/2)*k;
+  const Y=y=>H/2-(y-(minY+maxY)/2)*k;
+  plot.append(element('line',{x1:X(0),x2:X(0),y1:18,y2:H-20,stroke:'#38544f'}),element('line',{x1:16,x2:W-16,y1:Y(0),y2:Y(0),stroke:'#38544f'}));
+  plot.append(element('text',{x:W-14,y:Math.min(H-12,Y(0)+17),fill:'#bacfc6','font-size':12,'text-anchor':'end'},'+X mm'),
+    element('text',{x:Math.min(X(0)+9,W-56),y:17,fill:'#bacfc6','font-size':12},'+Y mm'));
+  // Use clip paths so fill is the common region, never a blend of overlaps.
+  if(result.kind==='fit'){
+    const defs=element('defs');
+    const region=element('g');let nest=region;
+    disks.forEach((d,i)=>{
+      const clip=element('clipPath',{id:'disk-'+i});
+      clip.append(element('circle',{cx:X(d.x),cy:Y(d.y),r:d.r*k}));
+      defs.append(clip);
+      const inner=element('g',{'clip-path':'url(#disk-'+i+')'});
+      nest.append(inner);nest=inner;
+    });
+    nest.append(element('rect',{x:0,y:0,width:W,height:H,fill:'#86ecad','fill-opacity':.7}));
+    plot.append(defs,region);
+  }
+  disks.forEach((d,i)=>{
+    const color=palette[i%palette.length], x=X(d.x), y=Y(d.y);
+    if(d.r>0)plot.append(element('circle',{cx:x,cy:y,r:d.r*k,fill:'none',stroke:color,'stroke-width':1.5}));
+    plot.append(element('circle',{cx:x,cy:y,r:3,fill:color}),
+      element('text',{x:x+7,y:y-5,fill:color,'font-size':13},d.name+(d.r<0?' ×':'')));
+  });
+  const rawStep=80/k;
+  const baseStep=10**Math.floor(Math.log10(rawStep));
+  const step=([1,2,5,10].find(n=>n*baseStep>=rawStep))*baseStep;
+  const rulerEnd=18+step*k;
+  plot.append(element('path',{d:`M 18 350 v 7 H ${rulerEnd} v -7`,stroke:'#bacfc6',fill:'none'}),
+    element('text',{x:18,y:345,fill:'#bacfc6','font-size':12},fmt(step)+' mm'));
+  if(result.witness){
+    const x=X(result.witness.x),y=Y(result.witness.y);
+    plot.append(element('path',{d:`M ${x-7} ${y} h 14 M ${x} ${y-7} v 14`,stroke:'#fff','stroke-width':2,'aria-label':'Example shift'}));
+  }
+}
+function status(kind,title,detail){
+  byId('outcome').dataset.kind=kind;
+  byId('outcome').textContent=title;
+  byId('detail').textContent=detail;
+}
+function pending(){
+  status('pending','Inputs changed','Select Check fit to evaluate the current measurements.');
+  emptyPlot('Waiting for fit check');
+}
+function evaluate(){
+  try{
+    const disks=OneShift.parse(rows,byId('allowance').value);
+    const result=OneShift.classify(disks);
+    const tight=disks.filter(d=>d.r<0).map(d=>d.name);
+    if(result.kind==='fit'){
+      const {x,y}=result.witness;
+      status('fit','Common shift found',
+        'Example: move X '+fmt(x)+' mm, Y '+fmt(y)+' mm. Minimum modeled radial clearance at this shift: '+fmt(result.margin)+' mm (after allowance). Not a maximum.');
+    } else if(result.kind==='no-fit'){
+      status('no-fit','No common shift',tight.length?'The hole is too small after allowance for pair(s): '+tight.join(', ')+'.':'No single X/Y shift satisfies every pair after allowance.');
+    } else {
+      status('borderline','Borderline · do not assume fit','The circles could touch or be separated within a numerical guard of '+fmt(result.band)+' mm. Check measurements and use a positive allowance.');
+    }
+    draw(disks,result);
+  }catch(error){
+    status('invalid','Check the inputs',error.message);
+    emptyPlot('No result for invalid inputs');
+  }
+}
+function sample(name){
+  rows=examples[name].map(row=>row.slice());byId('allowance').value='0';showInputs();evaluate();
+}
+for(const button of document.querySelectorAll('[data-example]'))
+  button.addEventListener('click',()=>sample(button.dataset.example));
+byId('form').addEventListener('submit',e=>{e.preventDefault();evaluate();});
+byId('allowance').addEventListener('input',pending);
+byId('add').addEventListener('click',()=>{
+  if(rows.length<OneShift.MAX_PAIRS){rows.push(['','','','']);showInputs();pending();byId('rows').lastElementChild.querySelector('input').focus();}
+});
+sample('pairwise');
+</script>
+</body></html>
