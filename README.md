@@ -10,10 +10,13 @@ It runs in one HTML file, offline, with no installation, uploads, or accounts.
 2. **Pairwise only** shows three constraints with pairwise overlap but no
    common shift. **Common fit** shows an example of one shift that clears
    all three. **Touching only** reports a borderline result, not a fit.
-3. Edit the rows and choose **Check fit**. Measure round holes and the
+3. Choose **Start blank** to clear the example and enter your own measurements.
+   Start with one pair, use **Add pair** for each additional peg, and choose
+   **Check fit**. Measure round holes and the
    corresponding fixed round pegs from the same origin, in the same
    orientation. For each pair, enter **fixed peg center minus plate hole
-   center**, in X and Y, and both diameters. A positive X result means move
+   center**, in X and Y, and both diameters. For example, peg X = 10.4 mm and
+   hole X = 10.0 mm gives X shift = +0.4 mm. A positive X result means move
    the plate in your positive X direction.
 
 The inputs are decimal millimeters: up to 12 pairs, offsets within ±10,000 mm,
@@ -52,6 +55,8 @@ for a different workflow based on worst-case design dimensions.
 ## Tests
 
 Run `node --test geometry.test.cjs` to test the same solver embedded in the
-HTML. Node.js is only needed to run tests, never to use the page.
+HTML. With Playwright and Chromium available, `python onboarding_browser.py`
+checks the examples and starts a measured fixture in a narrow offline browser.
+Node.js and Python are not needed to use the page.
 
 [MIT](LICENSE)

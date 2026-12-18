@@ -32,7 +32,7 @@ footer{margin:1.4rem 0 0;font-size:.88rem}
 <div class="layout">
 <section class="panel" aria-labelledby="inputs-title">
 <h2 id="inputs-title">Measured constraints</h2>
-<p>Use the same orientation and origin for both parts. For each pair, subtract the plate hole center from the fixed peg center to get the required X and Y shift.</p>
+<p>Use the same orientation and origin for both parts. Subtract the hole center from the fixed peg center for each axis. For example, peg X = 10.4 mm and hole X = 10.0 mm gives X shift = +0.4 mm.</p>
 <div class="examples" role="group" aria-label="Example inputs">
 <button type="button" data-example="pairwise">Pairwise only</button>
 <button type="button" data-example="fit">Common fit</button>
@@ -44,7 +44,7 @@ footer{margin:1.4rem 0 0;font-size:.88rem}
 </div>
 <div class="allowance"><label for="allowance">Radial allowance (mm)</label><input type="text" inputmode="decimal" maxlength="24" id="allowance" value="0"></div>
 <p>Allowance reduces each circle radius by the amount you enter. It cannot estimate measurement accuracy for you.</p>
-<div class="actions"><button type="button" id="add">Add pair</button><button type="submit">Check fit</button></div>
+<div class="actions"><button type="button" id="clear">Start blank</button><button type="button" id="add">Add pair</button><button type="submit">Check fit</button></div>
 </form>
 </section>
 <section class="panel" aria-labelledby="plot-title"><h2 id="plot-title">Shared shift space</h2>
@@ -245,6 +245,14 @@ function sample(name){
 }
 for(const button of document.querySelectorAll('[data-example]'))
   button.addEventListener('click',()=>sample(button.dataset.example));
+byId('clear').addEventListener('click',()=>{
+  rows=[['','','','']];
+  byId('allowance').value='0';
+  showInputs();
+  status('pending','Enter your measurements','Fill in the shifts and diameters for one pair. Add more pairs as needed, then select Check fit.');
+  emptyPlot('Waiting for fit check');
+  byId('rows').querySelector('input').focus();
+});
 byId('form').addEventListener('submit',e=>{e.preventDefault();evaluate();});
 byId('allowance').addEventListener('input',pending);
 byId('add').addEventListener('click',()=>{
